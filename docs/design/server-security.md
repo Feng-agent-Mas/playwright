@@ -82,7 +82,37 @@ There is no option for origins. To connect from a page, for example with `@playw
 | WebView sync server | Sends `*`, because its client is the page under test. The random path protects it |
 | All others | GET only, no CORS header |
 
-### 4. Missing or `null` `Origin`
+### 4. Link or frame in another page (navigation)
+
+**Attack.** The page of `http://evil.com` links to `http://localhost:8080`, or shows it in a frame. The page of our server then runs in its own origin, so checks 1, 2 and 3 accept its requests.
+
+**Mitigation.**
+
+- Any page can link to any address, so the address must not have a value that only the user can choose. UI mode gets the command line options over the WebSocket. The trace viewer finds out that its server is local from the file `localServer.json`, which only our servers have.
+- A server whose page starts work when it loads must also refuse the navigation. UI mode runs global setup and lists the tests, so `refuseCrossOriginRequests` accepts `Sec-Fetch-Site` only when it is `none`, `same-origin` or missing. The 403 tells the user to paste the address into the address bar.
+
+| Request to the UI mode server | `Sec-Fetch-Site` |
+|---|---|
+| The user opens the address, follows the `/` redirect, or reloads | `none` |
+| Files of the page | `same-origin` |
+| WebSocket upgrade | Missing in Chromium, `same-origin` in Firefox and WebKit |
+| Link from another port of the same host | `same-site` |
+| Link from another host, also through the `/` redirect | `cross-site` |
+
+| Server | Navigation from another page |
+|---|---|
+| UI mode | Refused |
+| Trace viewer of UI mode | Accepted: UI mode shows it in a frame, and this request is `same-site`. This server has no WebSocket |
+| `show-trace` | Accepted. The viewer does not take a trace from another page with `postMessage` |
+| All others with pages | Accepted |
+
+A service worker hides the source of a navigation. It sends the request again, so a link from another site arrives as `same-origin` in Firefox and WebKit. The trace viewer has a service worker for `/trace/`, and the browser keeps it after the server stops. Thus:
+
+- `Sec-Fetch-Site` does not replace the check in the trace viewer page.
+- UI mode has no service worker, and its path is `/ui/`. If it uses a port where `show-trace` ran before, the old service worker does not get its requests.
+- The trace viewer servers do not have the UI mode page, and the UI mode server does not have the trace viewer.
+
+### 5. Missing or `null` `Origin`
 
 **Attack.** The page hides its origin: a sandboxed frame, a `file://` page, or `no-referrer`.
 
