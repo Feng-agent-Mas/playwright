@@ -45,18 +45,9 @@ export type TraceViewerServerOptions = {
   port?: number;
   allowedHosts?: string[];
   allowedHostsOption?: string;
+  refuseCrossOriginRequests?: boolean;
   isServer?: boolean;
   transport?: Transport;
-};
-
-export type TraceViewerRedirectOptions = {
-  args?: string[];
-  grep?: string;
-  grepInvert?: string;
-  project?: string[];
-  reporter?: string[];
-  webApp?: string;
-  isServer?: boolean;
 };
 
 export type TraceViewerAppOptions = {
@@ -134,6 +125,16 @@ export async function startTraceViewerServer(options: TraceViewerServerOptions &
     return true;
   };
 
+  // The viewer looks for this file next to its page to find out that it is not a hosted viewer. The server gives the
+  // page for more than one form of its path, for example '/trace//index.html', so only the end of the path matters.
+  server.routePrefix('/trace', (request, response) => {
+    if (!new URL('http://localhost' + request.url!).pathname.endsWith('/localServer.json'))
+      return false;
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ localServer: true }));
+    return true;
+  });
+
   // HMR: watch builds serve the trace viewer (incl. UI mode) through an
   // embedded Vite dev server. Release builds always take the static branch
   // (the dev-server arm is DCE'd). Set PW_HMR_STATIC=1 during watch to
@@ -167,36 +168,20 @@ export async function startTraceViewerServer(options: TraceViewerServerOptions &
   if (transport)
     server.createWebSocket(() => transport);
 
-  const { host, port, allowedHosts, allowedHostsOption } = options;
-  await server.start({ preferredPort: port, host, allowedHosts, allowedHostsOption });
+  const { host, port, allowedHosts, allowedHostsOption, refuseCrossOriginRequests } = options;
+  await server.start({ preferredPort: port, host, allowedHosts, allowedHostsOption, refuseCrossOriginRequests });
   return server;
 }
 
-export function traceViewerPath(traceUrl: string | undefined, options: TraceViewerRedirectOptions): string {
+function traceViewerPath(traceUrl: string | undefined, options: TraceViewerServerOptions): string {
   const params = new URLSearchParams();
-  // The viewer of a local server shows the traces that its user opens.
-  // It does not take a trace from another page.
-  params.set('localServer', '');
-  if (path.sep !== path.posix.sep)
-    params.set('pathSeparator', path.sep);
   if (traceUrl)
     params.append('trace', traceUrl);
-  if (options?.isServer)
+  if (options.isServer)
     params.append('isServer', '');
   if (isUnderTest())
     params.append('isUnderTest', 'true');
-  for (const arg of options.args || [])
-    params.append('arg', arg);
-  if (options.grep)
-    params.append('grep', options.grep);
-  if (options.grepInvert)
-    params.append('grepInvert', options.grepInvert);
-  for (const project of options.project || [])
-    params.append('project', project);
-  for (const reporter of options.reporter || [])
-    params.append('reporter', reporter);
-
-  return `./trace/${options.webApp || 'index.html'}?${params.toString()}`;
+  return `./trace/index.html?${params.toString()}`;
 }
 
 export async function runTraceViewerApp(traceUrl: string | undefined, browserName: string, options: TraceViewerServerOptions & { headless?: boolean }) {
