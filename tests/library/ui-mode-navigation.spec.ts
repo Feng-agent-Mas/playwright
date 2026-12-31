@@ -22,10 +22,10 @@ import { browserTest, expect } from '../config/browserTest';
 // so these tests run in all browsers. The other tests of UI mode are in tests/playwright-test.
 const test = browserTest.extend<{
   // Starts UI mode, but does not open it. Global setup writes the file.
-  startUIMode: () => Promise<{ address: string, globalSetupFile: string }>,
+  startUIMode: (options?: { port?: number }) => Promise<{ address: string, globalSetupFile: string }>,
 }>({
   startUIMode: async ({ childProcess }, use, testInfo) => {
-    await use(async () => {
+    await use(async ({ port = 0 } = {}) => {
       const globalSetupFile = testInfo.outputPath('global-setup.txt');
       const files = {
         // The default output folder is next to package.json.
@@ -46,7 +46,7 @@ const test = browserTest.extend<{
       for (const [name, content] of Object.entries(files))
         await fs.promises.writeFile(testInfo.outputPath(name), content);
       const uiMode = childProcess({
-        command: ['node', path.join(__dirname, '../../packages/playwright/cli.js'), 'test', '--ui-host=127.0.0.1', '--workers=1'],
+        command: ['node', path.join(__dirname, '../../packages/playwright/cli.js'), 'test', '--ui-host=127.0.0.1', `--ui-port=${port}`, '--workers=1'],
         env: { PLAYWRIGHT_TRANSFORM_CACHE_DIR: testInfo.outputPath('transform-cache') },
         cwd: testInfo.outputPath(),
       });
@@ -64,7 +64,7 @@ for (const from of ['port', 'host']) {
     const { address, globalSetupFile } = await startUIMode();
     // UI mode is on 127.0.0.1.
     const prefix = from === 'port' ? server.CROSS_PROCESS_PREFIX : server.PREFIX;
-    for (const url of [address + '/', address + '/trace/uiMode.html']) {
+    for (const url of [address + '/', address + '/ui/']) {
       server.setContent('/link.html', `<a href="${url}">UI mode</a>`, 'text/html');
       await page.goto(prefix + '/link.html');
       const [response] = await Promise.all([
@@ -94,7 +94,7 @@ test('UI-002 should refuse a frame in another page', async ({ page, server, star
 test('UI-003 should let the user open the address and reload the page', async ({ page, startUIMode }) => {
   const { address } = await startUIMode();
   await page.goto(address);
-  await expect(page).toHaveURL(address + '/trace/uiMode.html?isUnderTest=true');
+  await expect(page).toHaveURL(address + '/ui/?isUnderTest=true');
 
   const runTestAndExpectViewer = async () => {
     await page.getByTestId('test-tree').getByText('should work').click();
@@ -106,4 +106,40 @@ test('UI-003 should let the user open the address and reload the page', async ({
   await runTestAndExpectViewer();
   await page.reload();
   await runTestAndExpectViewer();
+});
+
+test('UI-004 should not go through the service worker of a trace viewer that used the same port', async ({ page, server, startUIMode, childProcess }) => {
+  const showTrace = childProcess({
+    command: ['node', path.join(__dirname, '../../packages/playwright-core/cli.js'), 'show-trace', '--host=127.0.0.1', '--port=0'],
+  });
+  await showTrace.waitForOutput('Listening on');
+  const showTraceAddress = showTrace.output.match(/Listening on (http:\/\/[^\s]+)/)![1];
+  await page.goto(showTraceAddress);
+  await expect(page.locator('.drop-target')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await page.goto('about:blank');
+  await showTrace.kill();
+
+  const { address, globalSetupFile } = await startUIMode({ port: +new URL(showTraceAddress).port });
+  expect(address).toBe(showTraceAddress);
+  // The page of UI mode, without the redirect from the root address.
+  const redirect = await fetch(address, { redirect: 'manual' });
+  const url = new URL(redirect.headers.get('location')!, address).href;
+  server.setContent('/link.html', `<a href="${url}">UI mode</a>`, 'text/html');
+  await page.goto(server.PREFIX + '/link.html');
+  const [response] = await Promise.all([
+    page.waitForResponse(url),
+    page.getByRole('link', { name: 'UI mode' }).click(),
+  ]);
+  expect(response.fromServiceWorker()).toBe(false);
+  expect(response.status()).toBe(403);
+  await expect(page.getByText('paste its address into the address bar')).toBeVisible();
+  expect(fs.existsSync(globalSetupFile)).toBe(false);
+});
+
+test('UI-005 should not serve the trace viewer', async ({ startUIMode }) => {
+  const { address } = await startUIMode();
+  expect((await fetch(address + '/trace/index.html')).status).toBe(404);
+  expect((await fetch(address + '/trace/sw.bundle.js')).status).toBe(404);
+  expect((await fetch(address + '/ui/')).status).toBe(200);
 });

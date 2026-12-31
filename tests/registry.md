@@ -5430,6 +5430,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `TV-141` | `library/trace-viewer.spec.ts` | show-trace should refuse unknown host names on all interfaces |
 | `TV-142` | `library/trace-viewer.spec.ts` | should not load viewer files in pages of a different origin |
 | `TV-143` | `library/trace-viewer.spec.ts` | local viewer should not take a trace from another page at {/trace/index.html, /trace//index.html, /trace../traceViewer/index.html} *(3 copies)* |
+| `TV-144` | `library/trace-viewer.spec.ts` | show-trace should not serve UI mode |
 
 ### TZ — Timezone
 
@@ -5462,6 +5463,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `UI-001` | `library/ui-mode-navigation.spec.ts` | should refuse a link from another {port, host} *(2 copies)* |
 | `UI-002` | `library/ui-mode-navigation.spec.ts` | should refuse a frame in another page |
 | `UI-003` | `library/ui-mode-navigation.spec.ts` | should let the user open the address and reload the page |
+| `UI-004` | `library/ui-mode-navigation.spec.ts` | should not go through the service worker of a trace viewer that used the same port |
+| `UI-005` | `library/ui-mode-navigation.spec.ts` | should not serve the trace viewer |
 
 ### VI — Video
 

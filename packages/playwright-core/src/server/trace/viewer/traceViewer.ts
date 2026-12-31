@@ -45,7 +45,6 @@ export type TraceViewerServerOptions = {
   port?: number;
   allowedHosts?: string[];
   allowedHostsOption?: string;
-  refuseCrossOriginRequests?: boolean;
   isServer?: boolean;
   transport?: Transport;
 };
@@ -135,7 +134,7 @@ export async function startTraceViewerServer(options: TraceViewerServerOptions &
     return true;
   });
 
-  // HMR: watch builds serve the trace viewer (incl. UI mode) through an
+  // HMR: watch builds serve the trace viewer through an
   // embedded Vite dev server. Release builds always take the static branch
   // (the dev-server arm is DCE'd). Set PW_HMR_STATIC=1 during watch to
   // exercise the bundled output. The service worker at /trace/sw.bundle.js
@@ -150,6 +149,9 @@ export async function startTraceViewerServer(options: TraceViewerServerOptions &
         return serveTraceDataRoute(request, response, relativePath);
       if (relativePath === '/sw.bundle.js')
         return server.serveFile(request, response, path.join(libPath('vite', 'traceViewer'), 'sw.bundle.js'));
+      // The dev server has the pages of both apps.
+      if (relativePath === '/uiMode.html')
+        return false;
       devServer.middlewares(request, response, HttpServer.notFoundFallback(response));
       return true;
     });
@@ -168,8 +170,44 @@ export async function startTraceViewerServer(options: TraceViewerServerOptions &
   if (transport)
     server.createWebSocket(() => transport);
 
-  const { host, port, allowedHosts, allowedHostsOption, refuseCrossOriginRequests } = options;
-  await server.start({ preferredPort: port, host, allowedHosts, allowedHostsOption, refuseCrossOriginRequests });
+  const { host, port, allowedHosts, allowedHostsOption } = options;
+  await server.start({ preferredPort: port, host, allowedHosts, allowedHostsOption });
+  return server;
+}
+
+// UI mode is not under '/trace/'. The browser keeps the service worker of a trace viewer after its server stops, and
+// that worker gets all requests to '/trace/'. When UI mode later uses the same port, its requests must go to its server.
+export async function startUIModeServer(options: Pick<TraceViewerServerOptions, 'host' | 'port' | 'allowedHosts' | 'allowedHostsOption'> & { transport: Transport }): Promise<HttpServer> {
+  const uiModeFolder = libPath('vite', 'uiMode');
+  const server = new HttpServer(uiModeFolder);
+
+  // HMR: see startTraceViewerServer().
+  if (__PW_HMR__ && process.env.PW_HMR_STATIC !== '1') {
+    const traceViewerRoot = path.resolve(__dirname, '..', '..', 'trace-viewer');
+    const devServer = await server.createViteDevServer({ root: traceViewerRoot, base: '/ui/' });
+    server.routePrefix('/ui/', (request, response) => {
+      const url = new URL('http://localhost' + request.url!);
+      // The dev server has the pages of both apps.
+      if (url.pathname.endsWith('.html'))
+        return false;
+      if (url.pathname === '/ui/')
+        request.url = '/ui/uiMode.html' + url.search;
+      devServer.middlewares(request, response, HttpServer.notFoundFallback(response));
+      return true;
+    });
+  } else {
+    server.routePrefix('/ui/', (request, response) => {
+      const relativePath = new URL('http://localhost' + request.url!).pathname.slice('/ui/'.length) || 'uiMode.html';
+      return server.serveFile(request, response, path.join(uiModeFolder, ...relativePath.split('/')));
+    });
+  }
+
+  server.redirectRoot('./ui/' + (isUnderTest() ? '?isUnderTest=true' : ''));
+  server.createWebSocket(() => options.transport);
+
+  const { host, port, allowedHosts, allowedHostsOption } = options;
+  // The page runs global setup when it loads, so only the user can open it.
+  await server.start({ preferredPort: port, host, allowedHosts, allowedHostsOption, refuseCrossOriginRequests: true });
   return server;
 }
 

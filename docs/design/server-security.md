@@ -106,7 +106,11 @@ There is no option for origins. To connect from a page, for example with `@playw
 | `show-trace` | Accepted. The viewer does not take a trace from another page with `postMessage` |
 | All others with pages | Accepted |
 
-`Sec-Fetch-Site` does not replace the check in the trace viewer page. The viewer has a service worker that sends the request again, so after an earlier visit, a link from another site arrives as `same-origin` in Firefox and WebKit.
+A service worker hides the source of a navigation. It sends the request again, so a link from another site arrives as `same-origin` in Firefox and WebKit. The trace viewer has a service worker for `/trace/`, and the browser keeps it after the server stops. Thus:
+
+- `Sec-Fetch-Site` does not replace the check in the trace viewer page.
+- UI mode has no service worker, and its path is `/ui/`. If it uses a port where `show-trace` ran before, the old service worker does not get its requests.
+- The trace viewer servers do not have the UI mode page, and the UI mode server does not have the trace viewer.
 
 ### 5. Missing or `null` `Origin`
 

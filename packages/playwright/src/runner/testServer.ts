@@ -80,14 +80,11 @@ class TestServer {
     const uiModeOptions = new ManualPromise<UIModeOptions>();
     this._dispatcher = new TestServerDispatcher(this._configLocation, this._configCLIOverrides, uiModeOptions);
     const [server, traceViewerServer] = await Promise.all([
-      coreServer.startTraceViewerServer({
+      coreServer.startUIModeServer({
         host: options.host,
         port: options.port,
         allowedHosts: options.allowedHosts,
         allowedHostsOption: '--ui-allowed-hosts',
-        // The page runs global setup when it loads.
-        refuseCrossOriginRequests: true,
-        allowedFileRoots: () => [],
         transport: this._dispatcher.transport,
       }),
       // UI mode shows this one in a frame.
@@ -100,7 +97,6 @@ class TestServer {
     ]);
     const { args, grep, grepInvert, project, reporter } = options;
     uiModeOptions.resolve({ args, grep, grepInvert, project, reporter, pathSeparator: path.sep, traceViewerPort: traceViewerServer.port() });
-    server.redirectRoot('./trace/uiMode.html' + (isUnderTest() ? '?isUnderTest=true' : ''));
     return server;
   }
 

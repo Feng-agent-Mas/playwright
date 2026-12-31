@@ -2987,3 +2987,11 @@ for (const pathname of ['/trace/index.html', '/trace//index.html', '/trace../tra
     expect(await opener.evaluate(() => (window as any).messages)).toEqual([]);
   });
 }
+
+test('TV-144 show-trace should not serve UI mode', async ({ showTraceViewer }) => {
+  const { page } = await showTraceViewer(undefined, { host: 'localhost' });
+  const { origin } = new URL(page.url());
+  expect((await fetch(origin + '/trace/index.html')).status).toBe(200);
+  expect((await fetch(origin + '/trace/uiMode.html')).status).toBe(404);
+  expect((await fetch(origin + '/ui/')).status).toBe(404);
+});
